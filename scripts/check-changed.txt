@@ -1,4 +1,5 @@
 # The spec files that cover what was changed since the last green run. `npm run check` runs only these.
 # The developer rewrites this list with every round of changes; `npm run check:all` runs every spec.
-# 1 Dec 2026: /purchases — bill photo opens on the same page (thumbnail + viewer)
-e2e/leftovers.spec.ts
+# 1 Dec 2026: hour meter → liters per hour on the machine report; slip form column renamed
+e2e/machine-report.spec.ts
+e2e/issues.spec.ts

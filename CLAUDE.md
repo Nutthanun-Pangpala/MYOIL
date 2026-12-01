@@ -305,3 +305,9 @@ The old sheet is history. Most open rows there were already fixed in code (the t
 ## Bill photo opens on the page (1 Dec 2026, owner: "คลิกดูบิลมันไปอีกหน้านึง อยากให้แอดมินดูง่ายๆเร็ว")
 - `/purchases`: each bill with a photo shows a 40px thumbnail + "ดูรูปบิล" (`purchases/bill-viewer.tsx` `BillThumb`); a click opens `BillViewer` (one native `<dialog>` per page, region "รูปบิลซื้อ"): date · time · bill no. · liters × price = amount, click the picture to zoom, ‹ › and the arrow keys move through the month's bills, Esc / × / a click outside closes. Ctrl/⌘-click still opens the picture in a new tab; so does "เปิดในแท็บใหม่".
 - e2e: `leftovers.spec.ts` "a bill photo can be attached and opened".
+
+## Liters per hour from the hour meter (1 Dec 2026, store admin: "เพิ่มช่องใส่เลขไมล์ … สิ้นเดือนคำนวณลิตร/ชม.")
+- The box already existed (`fuel_issue_lines.hour_meter`, optional, office form + driver phone); the office column is now "ชม.การทำงาน / เลขไมล์" like the paper slip (aria-label unchanged).
+- Rule = `domain/hour-meter.ts` `meterRate(before, fills)` (+test): liters put in after the first reading up to the fill at the last reading ÷ hours gained; `before` = the machine's last reading before the period (then every fill up to the last reading counts); fills without a reading count their liters; < 2 readings → `few`, a reading going down → `down` (no rate).
+- รายงานตามเครื่องจักร: columns "ชม.ทำงาน" (start → end) and "ลิตร/ชม." per machine, the reading on each fill, both in the Excel. The rate reads every counted fill of the machine in the period whatever the project filter (`meterRates` in `server/reports/machine-report.ts`).
+- e2e: `e2e/machine-report.spec.ts`; `keyIssue()` takes `hours`.

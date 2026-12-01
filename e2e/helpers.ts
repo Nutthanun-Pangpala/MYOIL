@@ -34,7 +34,7 @@ export async function login(page: Page, who: keyof typeof USERS) {
 /** key one fuel slip through the real form and save it with "บันทึก" */
 export async function keyIssue(
   page: Page,
-  s: { book: string; doc: string; date: string; project?: string; machine: string; liters: string },
+  s: { book: string; doc: string; date: string; project?: string; machine: string; liters: string; hours?: string },
 ) {
   await page.goto("/issues/new");
   await page.getByLabel("เล่มที่").fill(s.book);
@@ -42,6 +42,7 @@ export async function keyIssue(
   await page.getByLabel(/^วันที่/).fill(s.date);
   await page.getByLabel("โครงการ").fill(s.project ?? "DEMO1");
   await page.getByLabel("รายการหรือรหัสเครื่องจักร").first().fill(s.machine);
+  if (s.hours) await page.getByLabel(/^ชั่วโมงการทำงาน บรรทัดที่ 1/).fill(s.hours);
   await page.getByLabel("จำนวนน้ำมัน (ลิตร)").first().fill(s.liters);
   await page.getByRole("button", { name: "บันทึก", exact: true }).click();
   // a slip that moves the money of later slips (oldest fuel first) is asked about first: say yes
