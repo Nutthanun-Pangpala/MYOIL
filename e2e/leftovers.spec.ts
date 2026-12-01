@@ -39,6 +39,15 @@ test("a bill photo can be attached and opened", async ({ page }) => {
   const res = await page.request.get((await link.getAttribute("href"))!);
   expect(res.status()).toBe(200);
   expect(res.headers()["content-type"]).toContain("image/jpeg");
+  // a click opens the bill on this page, not in another tab
+  await link.click();
+  const viewer = page.getByRole("region", { name: "รูปบิลซื้อ" });
+  await expect(viewer.getByRole("img", { name: /รูปบิล 03\/03\/69/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/purchases\?month=2026-03$/);
+  await viewer.getByRole("button", { name: "บิลถัดไป" }).click(); // 02/03 is older → next in the list
+  await expect(viewer.getByRole("img", { name: /รูปบิล 02\/03\/69/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
 });
 
 test("a purchase bill recorded later prices an open slip that was waiting", async ({ page }) => {
