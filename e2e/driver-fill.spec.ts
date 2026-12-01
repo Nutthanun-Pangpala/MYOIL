@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { login, loginDriver, planStops, resetData } from "./helpers";
+import { login, loginDriver, planStop, planStops, resetData } from "./helpers";
 
 /**
  * Stage 2 of the driver's move into MYOIL (design "MYOIL — หน้าจอฝั่ง พขร. (ขั้นที่ 2)"):
@@ -48,6 +48,7 @@ test("a fill at the next stop: photo, liters, signature → sent, and the office
 
   await addMachine(page, "PC-E2E 01", "85");
   await expect(page.getByTestId("fill-total")).toContainText("85");
+  await expect(page.getByTestId("fill-hours")).toHaveCount(0); // the hour meter is optional: left empty, the line still saves
 
   // the slip lives on the phone: a reload comes back to it, and the home offers to carry on
   await page.goto("/driver");
@@ -142,4 +143,112 @@ test("fuel bought into the truck: liters, amount and a bill photo → waits for 
   await login(page, "store");
   await page.goto("/purchases");
   await expect(page.getByText("1,900").first()).toBeVisible();
+});
+
+// ── เลขไมล์ / ชม.การทำงาน beside the liters (1 Dec 2026): one keypad types into the picked box ──
+const METER_MACHINE = "EX-HR 01";
+
+/** pick a known machine at the stop, take the meter photo, and land on the liters screen */
+async function pickMachine(page: Page, code: string) {
+  await page.getByRole("button", { name: "เพิ่มเครื่องจักร" }).click();
+  await page.getByRole("button", { name: new RegExp(code) }).click();
+  await page.getByRole("button", { name: "ถ่ายรูป", exact: true }).click();
+  await expect(page.getByTestId("shot-review")).toBeVisible();
+  await page.getByRole("button", { name: "ใช้รูปนี้" }).click();
+  await expect(page.getByTestId("liters-display")).toBeVisible();
+}
+
+async function keys(page: Page, text: string) {
+  for (const k of text) await page.getByRole("button", { name: k === "." ? "จุดทศนิยม" : k, exact: true }).click();
+}
+
+test("hour meter: typed on the same keypad, 1 decimal only, shown on the fill list, the sign screen, the slip and the office's line", async ({ page }) => {
+  // a machine the office already knows, so the phone lists it and the next fill can compare readings
+  await login(page, "admin");
+  await page.goto("/settings/machines");
+  await page.getByRole("button", { name: "เพิ่มเครื่องจักร" }).first().click();
+  const f = page.getByRole("form", { name: "เพิ่มเครื่องจักร" });
+  await f.getByLabel("รหัสหรือทะเบียน").fill(METER_MACHINE);
+  await f.getByRole("button", { name: "เพิ่มเครื่องจักร" }).click();
+  await expect(page.getByRole("row").filter({ hasText: METER_MACHINE })).toHaveCount(1);
+  await page.context().clearCookies();
+
+  const stopId = planStop(TODAY, "DEMO1");
+  await loginDriver(page);
+  await page.goto(`/driver/stop/${stopId}`);
+  await page.getByRole("button", { name: "เริ่มเติมที่จุดนี้" }).click();
+  await pickMachine(page, METER_MACHINE);
+
+  // liters first: the keypad types into the liters box
+  const litersBox = page.getByRole("button", { name: "พิมพ์จำนวนลิตร" });
+  const hoursBox = page.getByRole("button", { name: "พิมพ์เลขไมล์ / ชม.การทำงาน" });
+  await expect(litersBox).toHaveAttribute("aria-pressed", "true");
+  await expect(hoursBox).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("hours-display")).toContainText("–");
+  await keys(page, "60");
+  await expect(page.getByTestId("liters-display")).toContainText("60");
+
+  // pick the meter box: the same keys now type the reading; a 2nd decimal is refused
+  await hoursBox.click();
+  await expect(hoursBox).toHaveAttribute("aria-pressed", "true");
+  await expect(litersBox).toHaveAttribute("aria-pressed", "false");
+  await keys(page, "1234.56");
+  await expect(page.getByTestId("hours-display")).toContainText("1234.5");
+  await expect(page.getByTestId("hours-display")).not.toContainText("1234.56");
+  await expect(page.getByTestId("liters-display")).toContainText("60"); // liters untouched
+  await expect(page.getByTestId("hours-below")).toHaveCount(0); // first reading: nothing to compare with
+  // back to liters: the keypad types there again
+  await litersBox.click();
+  await keys(page, ".5");
+  await expect(page.getByTestId("liters-display")).toContainText("60.5");
+  await expect(page.getByTestId("hours-display")).toContainText("1234.5");
+
+  await page.getByRole("button", { name: "บันทึกเครื่องนี้" }).click();
+  await expect(page.getByTestId("fill-hours")).toHaveText("ชม. 1,234.5");
+  await expect(page.getByTestId("fill-total")).toContainText("60.5");
+
+  await page.getByRole("button", { name: "เติมครบแล้ว ไปเซ็นรับ" }).click();
+  await expect(page.getByTestId("sign-total")).toContainText("60.5");
+  await expect(page.getByText("ชม. 1,234.5")).toBeVisible();
+  await sign(page, "ประยุทธ ผู้รับ");
+
+  await expect(page).toHaveURL(/\/driver\/slip\//);
+  await expect(page.getByText("เซ็นรับแล้ว", { exact: true })).toBeVisible();
+  await expect(page.getByText("ชม. 1,234.5")).toBeVisible();
+  const issueId = page.url().split("/driver/slip/")[1].split(/[?#]/)[0];
+
+  // the office: the slip's line carries the reading in "ชม.การทำงาน / เลขไมล์"
+  await page.context().clearCookies();
+  await login(page, "store");
+  await page.goto(`/issues/${issueId}`);
+  const table = page.locator("table.t").filter({ has: page.getByRole("columnheader", { name: "ชม.การทำงาน / เลขไมล์" }) });
+  const row = table.getByRole("row").filter({ hasText: METER_MACHINE });
+  await expect(row.getByRole("cell").nth(2)).toHaveText(/^1,?234\.5$/);
+  await expect(row.getByRole("cell").nth(3)).toContainText("60.5");
+});
+
+test("hour meter lower than last time: the phone warns with the earlier reading, and the slip still saves", async ({ page }) => {
+  const stopId = planStop(TODAY, "DEMO2");
+  await loginDriver(page);
+  await page.goto(`/driver/stop/${stopId}`);
+  await page.getByRole("button", { name: "เริ่มเติมที่จุดนี้" }).click();
+  await pickMachine(page, METER_MACHINE);
+  await expect(page.getByText("ครั้งก่อน 1,234.5")).toBeVisible(); // the last reading is known before typing
+
+  await keys(page, "40");
+  await page.getByRole("button", { name: "พิมพ์เลขไมล์ / ชม.การทำงาน" }).click();
+  await keys(page, "1000");
+  const below = page.getByTestId("hours-below");
+  await expect(below).toBeVisible();
+  await expect(below).toContainText("น้อยกว่าครั้งก่อน");
+  await expect(below).toContainText("1,234.5");
+  await expect(page.getByRole("button", { name: "บันทึกเครื่องนี้" })).toBeEnabled(); // a warning, never a block
+
+  await page.getByRole("button", { name: "บันทึกเครื่องนี้" }).click();
+  await expect(page.getByTestId("fill-hours")).toHaveText("ชม. 1,000");
+  await page.getByRole("button", { name: "เติมครบแล้ว ไปเซ็นรับ" }).click();
+  await sign(page, "สมศรี ผู้รับ");
+  await expect(page).toHaveURL(/\/driver\/slip\//);
+  await expect(page.getByText("ส่งแล้ว", { exact: true })).toBeVisible();
+  await expect(page.getByText("ชม. 1,000")).toBeVisible();
 });

@@ -3,7 +3,7 @@ import { machineArt } from "@/domain/driver-fill";
 import { requireDriver } from "@/lib/session";
 import { machinesForPhone } from "@/server/bookcare/read-service";
 import { routeForDate } from "@/server/routes/route-service";
-import { machineTypes } from "@/server/driver/slip-service";
+import { lastHourMeters, machineTypes } from "@/server/driver/slip-service";
 import { StopFlow, type FlowMachine } from "./stop-flow";
 
 export const metadata = { title: "จุดเติม" };
@@ -19,7 +19,7 @@ export default async function StopPage({ params }: { params: Promise<{ stopId: s
   if (!route || !stop) redirect("/driver");
   if (stop.status === "filled" && stop.issueId) redirect(`/driver/slip/${stop.issueId}`);
 
-  const types = await machineTypes();
+  const [types, lastHours] = await Promise.all([machineTypes(), lastHourMeters()]);
   const machines: FlowMachine[] = (await machinesForPhone(today)).map((m) => ({
     art: machineArt(m.code, types.get(m.id)),
     id: m.id,
@@ -28,6 +28,8 @@ export default async function StopPage({ params }: { params: Promise<{ stopId: s
     isRented: m.isRented,
     here: m.projects.includes(stop.projectRefCode),
     maxLiters: m.maxLiters === null ? null : Number(m.maxLiters),
+    lastHours: lastHours.get(m.id)?.value ?? null,
+    lastHoursDate: lastHours.get(m.id)?.date ?? null,
   }));
 
   return (

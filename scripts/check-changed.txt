@@ -3,3 +3,4 @@
 # 1 Dec 2026: hour meter → liters per hour on the machine report; slip form column renamed
 e2e/machine-report.spec.ts
 e2e/issues.spec.ts
+e2e/driver-fill.spec.ts

@@ -81,7 +81,10 @@ export function SlipView({ slip, when }: { slip: DriverSlip; when: string }) {
           <li key={l.id} className="flex min-h-[68px] items-center gap-[10px]">
             <MachineArt kind={machineArt(l.machine, l.type)} name={l.machine} w={60} h={52} />
             <Thumb src={`/api/driver/line-photo/${l.id}`} alt={`รูปมิเตอร์ของ ${l.machine}`} onOpen={() => setBig(l)} size={44} />
-            <span className="min-w-0 flex-1 font-display text-[17px] font-medium leading-[1.25]">{l.machine}</span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="font-display text-[17px] font-medium leading-[1.25]">{l.machine}</span>
+              {l.hourMeter !== null && <span className="text-[14px] text-muted">ชม. {fmt(l.hourMeter)}</span>}
+            </span>
             <span className="whitespace-nowrap font-display text-[20px] font-semibold">{fmt(l.liters)} ลิตร</span>
           </li>
         ))}

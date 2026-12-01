@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkIssueRequest } from "./bookcare-api";
-import { bangkok, isHighLiters, issueBody, litersValue, machineArt, totalLiters, typeLiters, type Draft } from "./driver-fill";
+import { bangkok, hoursBelowLast, hoursValue, isHighLiters, issueBody, litersValue, machineArt, totalLiters, typeHours, typeLiters, type Draft } from "./driver-fill";
 
 const type = (keys: string) => [...keys].reduce((t, k) => typeLiters(t, k === "<" ? "back" : k), "");
 
@@ -18,6 +18,47 @@ describe("typeLiters", () => {
   it("back removes the last key", () => {
     expect(type("85<")).toBe("8");
     expect(type("<")).toBe("");
+  });
+});
+
+const typeH = (keys: string) => [...keys].reduce((t, k) => typeHours(t, k === "<" ? "back" : k), "");
+
+describe("typeHours", () => {
+  it("takes up to 7 whole digits and one decimal, never a second one", () => {
+    expect(typeH("54649")).toBe("54649");
+    expect(typeH("1200.5")).toBe("1200.5");
+    expect(typeH("1200.55")).toBe("1200.5");
+    expect(typeH("12345678")).toBe("1234567");
+    expect(typeH("1.2.3")).toBe("1.2");
+  });
+  it("drops a leading zero, starts a bare point with 0, back removes the last key", () => {
+    expect(typeH("07")).toBe("7");
+    expect(typeH(".5")).toBe("0.5");
+    expect(typeH("12.5<<")).toBe("12");
+    expect(typeH("<")).toBe("");
+  });
+});
+
+describe("hoursValue", () => {
+  it("is a number for what the keypad makes, null when empty or not a reading", () => {
+    expect(hoursValue("")).toBeNull();
+    expect(hoursValue("54649")).toBe(54649);
+    expect(hoursValue("12.")).toBe(12);
+    expect(hoursValue("0")).toBe(0);
+    expect(hoursValue("1200.55")).toBeNull();
+    expect(hoursValue("12a")).toBeNull();
+  });
+});
+
+describe("hoursBelowLast", () => {
+  it("warns only when a reading is typed and it is lower than the last one", () => {
+    expect(hoursBelowLast("54600", 54649)).toBe(true);
+    expect(hoursBelowLast("546", 54649)).toBe(false); // still typing
+    expect(hoursBelowLast("1000", 1234.5)).toBe(true);
+    expect(hoursBelowLast("54649", 54649)).toBe(false);
+    expect(hoursBelowLast("54700.5", 54649)).toBe(false);
+    expect(hoursBelowLast("", 54649)).toBe(false);
+    expect(hoursBelowLast("100", null)).toBe(false);
   });
 });
 
