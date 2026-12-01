@@ -8,6 +8,7 @@ import { formatBaht, formatStamp } from "@/lib/format";
 import { canWriteFuel } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
 import { loadPurchasePage } from "@/server/purchases/purchase-service";
+import { BillThumb, BillViewer } from "./bill-viewer";
 import { PurchasePanel } from "./purchase-panel";
 import { PurchaseRowActions } from "./row-actions";
 
@@ -36,9 +37,17 @@ export default async function PurchasesPage({ searchParams }: { searchParams: SP
   const editing = writer ? purchases.find((p) => p.id === one(sp.edit) && !p.cancelled && !p.lock) : undefined;
   const editDate = one(sp.date);
   const here = `/purchases?month=${month}`;
+  const bills = shown
+    .filter((p) => p.hasPhoto)
+    .map((p) => ({
+      id: p.id,
+      title: `${thaiShort(p.date)}${p.time ? ` ${p.time} น.` : ""}${p.billNo ? ` · บิล ${p.billNo}` : ""}`,
+      detail: `${formatBaht(p.liters)} ลิตร × ${formatBaht(p.pricePerLiter)} = ${formatBaht(p.amount)} บาท${p.cancelled ? " · ยกเลิกแล้ว" : ""}`,
+    }));
 
   return (
     <>
+      <BillViewer bills={bills} />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="font-display text-[34px] font-semibold leading-snug">ซื้อน้ำมันเข้า</h1>
@@ -91,11 +100,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: SP
                           <td>
                             {p.billNo ?? ""}
                             {p.pendingConfirm && !p.cancelled && <span className="ml-2 rounded bg-safety-soft px-1.5 text-[13px] no-underline">รอยืนยัน (จากมือถือ)</span>}
-                            {p.hasPhoto && (
-                              <a href={`/api/purchase-photo/${p.id}`} target="_blank" rel="noreferrer" className="ml-2 text-earth underline">
-                                ดูรูปบิล
-                              </a>
-                            )}
+                            {p.hasPhoto && <BillThumb id={p.id} />}
                           </td>
                           <td className="no-underline">
                             {p.note ?? ""}

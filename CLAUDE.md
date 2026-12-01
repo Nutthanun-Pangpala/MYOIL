@@ -301,3 +301,7 @@ The old sheet is history. Most open rows there were already fixed in code (the t
 - Coming back: adding the same code on ตั้งค่า › เครื่องจักร, typing it on an office slip (`resolveMachines`) or a phone slip naming it (`receiveIssue`) clears `deleted_at` — same machine, same history. Editing another machine to a deleted machine's code is refused with a sentence that says so.
 - **Neon before deploy (ask first, backup branch)**: `scripts/sql/2026-11-26-machine-delete.sql`. Local: `npm run db:push`.
 - e2e: `settings.spec.ts` (delete an unused machine; a used one is hidden, its slip keeps it, adding the code again brings it back). Not run yet.
+
+## Bill photo opens on the page (1 Dec 2026, owner: "คลิกดูบิลมันไปอีกหน้านึง อยากให้แอดมินดูง่ายๆเร็ว")
+- `/purchases`: each bill with a photo shows a 40px thumbnail + "ดูรูปบิล" (`purchases/bill-viewer.tsx` `BillThumb`); a click opens `BillViewer` (one native `<dialog>` per page, region "รูปบิลซื้อ"): date · time · bill no. · liters × price = amount, click the picture to zoom, ‹ › and the arrow keys move through the month's bills, Esc / × / a click outside closes. Ctrl/⌘-click still opens the picture in a new tab; so does "เปิดในแท็บใหม่".
+- e2e: `leftovers.spec.ts` "a bill photo can be attached and opened".
