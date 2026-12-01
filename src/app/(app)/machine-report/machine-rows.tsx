@@ -5,7 +5,38 @@ import { Fragment, useState } from "react";
 import { Pill, ProjectChip } from "@/components/ui";
 import { thaiShort } from "@/domain/thai-date";
 import { formatBaht, formatLiters } from "@/lib/format";
+import type { MeterRate } from "@/domain/hour-meter";
 import type { MachineRow } from "@/server/reports/machine-report";
+
+const hrs = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
+
+/** hours worked and liters per hour of one machine; why not, when there is no rate */
+function RateCells({ rate }: { rate: MeterRate }) {
+  if (!rate.ok)
+    return (
+      <>
+        <td className="n text-muted">–</td>
+        <td className="n">
+          <span className="text-muted">–</span>
+          <span className={`block text-[13px] ${rate.reason === "down" ? "text-repair" : "text-muted"}`}>{rate.reason === "down" ? "เลขไมล์ลดลง ตรวจใบ" : "เลขไมล์ไม่พอคำนวณ"}</span>
+        </td>
+      </>
+    );
+  return (
+    <>
+      <td className="n">
+        {hrs(rate.hours)}
+        <span className="block whitespace-nowrap text-[13px] text-muted">
+          {hrs(rate.start)} → {hrs(rate.end)}
+        </span>
+      </td>
+      <td className="n font-semibold">
+        {formatBaht(rate.perHour)}
+        <span className="block whitespace-nowrap text-[13px] font-normal text-muted">{formatLiters(rate.liters)} ลิตร</span>
+      </td>
+    </>
+  );
+}
 
 /** one row per machine; the arrow opens each fill with its slip and meter photo */
 export function MachineRows({ rows, allProjects }: { rows: MachineRow[]; allProjects: boolean }) {
@@ -40,6 +71,7 @@ export function MachineRows({ rows, allProjects }: { rows: MachineRow[]; allProj
                 </span>
               </td>
               <td className="n font-semibold">{formatLiters(r.liters)}</td>
+              <RateCells rate={r.rate} />
               <td className="n">
                 {formatBaht(r.amount)}
                 {r.unpriced > 0 && <span className="block text-[13px] text-muted">+ รอราคา {r.unpriced} ครั้ง</span>}
@@ -48,7 +80,7 @@ export function MachineRows({ rows, allProjects }: { rows: MachineRow[]; allProj
             {shown && (
               <tr id={`fills-${r.machineId}`}>
                 <td />
-                <td colSpan={5} className="px-3 pb-[18px] pt-1">
+                <td colSpan={7} className="px-3 pb-[18px] pt-1">
                   <div className="overflow-x-auto rounded-[14px] border border-line bg-page px-3 py-1.5">
                     <table className="t">
                       <thead>
@@ -58,6 +90,7 @@ export function MachineRows({ rows, allProjects }: { rows: MachineRow[]; allProj
                           {allProjects && <th>โครงการ</th>}
                           <th>ที่มา</th>
                           <th>รูปมิเตอร์</th>
+                          <th className="n">ชม.การทำงาน</th>
                           <th className="n">ลิตร</th>
                           <th className="n">ยอดเงิน (บาท)</th>
                         </tr>
@@ -92,6 +125,7 @@ export function MachineRows({ rows, allProjects }: { rows: MachineRow[]; allProj
                                 <span className="text-muted">ไม่มีรูปมิเตอร์</span>
                               )}
                             </td>
+                            <td className="n">{f.hourMeter === null ? <span className="text-muted">ไม่ได้ใส่</span> : hrs(f.hourMeter)}</td>
                             <td className="n">{formatLiters(f.liters)}</td>
                             <td className="n">{f.amount === null ? "รอราคา" : formatBaht(f.amount)}</td>
                           </tr>

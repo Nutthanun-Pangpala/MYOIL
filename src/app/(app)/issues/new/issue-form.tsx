@@ -393,7 +393,7 @@ export function IssueForm({
                       <th className="w-9">ลำดับ</th>
                       <th>รายการหรือรหัสเครื่องจักร</th>
                       <th className="w-[220px]">
-                        ชั่วโมงการทำงาน <span className="font-normal">(ไม่บังคับ)</span>
+                        ชม.การทำงาน / เลขไมล์ <span className="font-normal">(ไม่บังคับ)</span>
                       </th>
                       <th className="w-[170px]">จำนวนน้ำมัน (ลิตร)</th>
                       <th className="w-14">

@@ -170,7 +170,7 @@ export default async function IssueDetail({
                   <tr>
                     <th>ลำดับ</th>
                     <th>รายการหรือรหัสเครื่องจักร</th>
-                    <th className="n">ชั่วโมงการทำงาน</th>
+                    <th className="n">ชม.การทำงาน / เลขไมล์</th>
                     <th className="n">ลิตร</th>
                     <th className="n">ยอดเงิน (บาท)</th>
                   </tr>

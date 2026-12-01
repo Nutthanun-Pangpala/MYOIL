@@ -35,7 +35,7 @@ export default async function MachineReportPage({ searchParams }: { searchParams
     <>
       <PageHeader
         title="รายงานตามเครื่องจักร"
-        sub="แต่ละโครงการเติมให้เครื่องไหน กี่ครั้ง กี่ลิตร กดลูกศรเพื่อดูทีละครั้งพร้อมรูปมิเตอร์"
+        sub="แต่ละโครงการเติมให้เครื่องไหน กี่ครั้ง กี่ลิตร ใช้น้ำมันกี่ลิตรต่อชั่วโมง กดลูกศรเพื่อดูทีละครั้งพร้อมเลขไมล์และรูปมิเตอร์"
         actions={
           <a href={`/machine-report/export?${exportQs}`} className={linkButton("secondary")}>
             ส่งออก Excel
@@ -69,6 +69,8 @@ export default async function MachineReportPage({ searchParams }: { searchParams
                   <th className="n">เติม (ครั้ง)</th>
                   <th>สัดส่วนลิตร</th>
                   <th className="n">ลิตรรวม</th>
+                  <th className="n">ชม.ทำงาน</th>
+                  <th className="n">ลิตร/ชม.</th>
                   <th className="n">ยอดเงิน (บาท)</th>
                 </tr>
               </thead>
@@ -82,6 +84,8 @@ export default async function MachineReportPage({ searchParams }: { searchParams
                   <td className="n">{report.fills}</td>
                   <td />
                   <td className="n">{formatLiters(report.liters)}</td>
+                  <td />
+                  <td />
                   <td className="n">{formatBaht(report.amount)}</td>
                 </tr>
               </tfoot>
@@ -105,6 +109,10 @@ export default async function MachineReportPage({ searchParams }: { searchParams
           )}
         </div>
       )}
+      <p className="text-sm text-muted">
+        ลิตร/ชม. = น้ำมันที่เติมหลังเลขไมล์ตัวแรกจนถึงครั้งที่จดเลขไมล์ตัวสุดท้าย ÷ ชั่วโมงที่เพิ่มขึ้น นับทุกโครงการของเครื่องนั้น ถ้ามีเลขไมล์ก่อนช่วงนี้จะเริ่มนับจากเลขนั้น
+        ครั้งที่ไม่ได้ใส่เลขไมล์ยังนับลิตร ต้องมีเลขไมล์อย่างน้อย 2 ครั้งจึงคำนวณได้
+      </p>
       <p className="text-sm text-muted">ใบที่เกิดก่อนเริ่มใช้มือถือเป็นใบกระดาษ จึงไม่มีรูปมิเตอร์รายเครื่อง กดเลขที่ใบเพื่อเปิดใบนั้น</p>
     </>
   );
