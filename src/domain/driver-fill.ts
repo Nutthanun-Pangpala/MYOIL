@@ -51,6 +51,35 @@ export function litersValue(text: string): number | null {
   return n > 0 ? n : null;
 }
 
+/**
+ * One key of the hour-meter keypad (เลขไมล์ / ชม.การทำงาน, owner 1 Dec 2026). At most 7 digits before the point and
+ * 1 after: the column is numeric(12,1), so a 2nd decimal is never let in (it would be rounded without a word).
+ */
+export function typeHours(text: string, key: string): string {
+  if (key === "back") return text.slice(0, -1);
+  if (key === ".") return text.includes(".") ? text : (text || "0") + ".";
+  if (!/^\d$/.test(key)) return text;
+  const [whole, frac] = text.split(".");
+  if (frac !== undefined) return frac.length < 1 ? text + key : text;
+  if (whole === "0") return key;
+  return whole.length < 7 ? text + key : text;
+}
+
+/** "54649" → 54649 · "12." → 12 · "0" → 0 · "" or anything the keypad cannot make → null */
+export function hoursValue(text: string): number | null {
+  const t = text.trim();
+  if (!/^\d{1,7}(\.\d?)?$/.test(t)) return null;
+  return Number(t);
+}
+
+/** the reading typed is lower than the machine's last one: warn (meter changed or mistyped), never block */
+export function hoursBelowLast(text: string, last: number | null): boolean {
+  const v = hoursValue(text);
+  if (v === null || last === null || v >= last) return false;
+  // still typing: "5" on the way to 54,650 is not a lower reading yet — wait until it has as many digits as the last one
+  return text.trim().split(".")[0].length >= String(Math.trunc(last)).length;
+}
+
 /** how the request writes a number: no trailing point */
 export const litersText = (text: string) => String(Number(text));
 

@@ -7,18 +7,29 @@ import { Choices, Notice, Screen, Sheet, Thumb, btnLine, btnRed, btnYellow, link
 import { MachineArt } from "@/components/driver/machine-art";
 import { SignaturePad, type SignatureHandle } from "@/components/driver/signature-pad";
 import { TruckArt } from "@/components/driver/truck-art";
-import { MAX_DRAFT_LINES, SKIP_REASONS, UNSIGNED_REASONS, bangkok, isHighLiters, issueBody, litersValue, machineArt, totalLiters, typeLiters, type Draft, type DraftLine, type MachineArtKind, type Shot, type Signing, siteName } from "@/domain/driver-fill";
+import { MAX_DRAFT_LINES, SKIP_REASONS, UNSIGNED_REASONS, bangkok, hoursBelowLast, hoursValue, isHighLiters, issueBody, litersValue, machineArt, totalLiters, typeHours, typeLiters, type Draft, type DraftLine, type MachineArtKind, type Shot, type Signing, siteName } from "@/domain/driver-fill";
 import { thaiLong } from "@/domain/thai-date";
 import { post, sendOrKeep } from "@/lib/driver/outbox";
 import { shotUrl } from "@/lib/driver/photo";
 import { dropDraft, getDraft, saveDraft } from "@/lib/driver/store";
 
-export type FlowMachine = { art: MachineArtKind; id: string; code: string; name: string | null; isRented: boolean; here: boolean; maxLiters: number | null };
+export type FlowMachine = {
+  art: MachineArtKind;
+  id: string;
+  code: string;
+  name: string | null;
+  isRented: boolean;
+  here: boolean;
+  maxLiters: number | null;
+  /** the machine's latest เลขไมล์ / ชม.การทำงาน on a slip that counts, and that slip's date */
+  lastHours: number | null;
+  lastHoursDate: string | null;
+};
 type StopInfo = { id: string; position: number; code: string; name: string; /** where the site is (address / landmark) */ detail: string | null; note: string | null; skipped: boolean; skipReason: string | null };
 type Dot = "here" | "pending" | "filled" | "skipped";
 type Step = "plan" | "fill" | "machines" | "camera" | "review" | "liters" | "sign";
 /** the machine being added (or the line being corrected) */
-type Current = { editId: string | null; machineId: string | null; machineCode: string; usualMax: number | null; photo: Shot | null; liters: string; hourMeter: string };
+type Current = { editId: string | null; machineId: string | null; machineCode: string; usualMax: number | null; lastHours: number | null; lastHoursDate: string | null; photo: Shot | null; liters: string; hourMeter: string };
 
 const OTHER = "เหตุผลอื่น พิมพ์เอง";
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -83,7 +94,7 @@ export function StopFlow({ stop, dots, date, driverName, machines }: { stop: Sto
         used={draft.lines}
         onBack={() => setStep("fill")}
         onPick={(m) => {
-          setCur({ editId: null, machineId: m.id, machineCode: m.code, usualMax: m.maxLiters, photo: null, liters: "", hourMeter: "" });
+          setCur({ editId: null, machineId: m.id, machineCode: m.code, usualMax: m.maxLiters, lastHours: m.lastHours, lastHoursDate: m.lastHoursDate, photo: null, liters: "", hourMeter: "" });
           setStep("camera");
         }}
       />
@@ -168,13 +179,15 @@ export function StopFlow({ stop, dots, date, driverName, machines }: { stop: Sto
 
   // ── P4 เติมเครื่องจักร ──
   const total = totalLiters(draft.lines);
+  // a line saved before the keypad (old draft) may hold a reading with 2 decimals: fix it first, never round it silently
+  const badHours = draft.lines.some((l) => l.hourMeter.trim() !== "" && hoursValue(l.hourMeter) === null);
   return (
     <Screen
       title={`เติมที่ ${stop.code}`}
       sub={sub}
       backHref="/driver"
       dock={
-        <button type="button" className={btnYellow} disabled={draft.lines.length === 0} onClick={() => setStep("sign")}>
+        <button type="button" className={btnYellow} disabled={draft.lines.length === 0 || badHours} onClick={() => setStep("sign")}>
           เติมครบแล้ว ไปเซ็นรับ
         </button>
       }
@@ -192,6 +205,14 @@ export function StopFlow({ stop, dots, date, driverName, machines }: { stop: Sto
             <MachineArt kind={artOf(l)} name={l.machineCode} w={72} h={64} />
             <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
               <span className="truncate font-display text-[18px] font-medium leading-[1.25]">{l.machineCode}</span>
+              {l.hourMeter.trim() !== "" &&
+                (hoursValue(l.hourMeter) === null ? (
+                  <span className="text-[14px] text-repair-ink">เลขไมล์ {l.hourMeter} ใช้ไม่ได้ กด แก้ แล้วพิมพ์ใหม่</span>
+                ) : (
+                  <span className="text-[14px] text-muted" data-testid="fill-hours">
+                    ชม. {fmt(Number(l.hourMeter))}
+                  </span>
+                ))}
               <span className="flex items-center gap-[8px]">
                 <Thumb src={shotUrl(l.photo)} alt={`รูปมิเตอร์ของ ${l.machineCode}`} onOpen={() => setBig(l)} size={36} />
                 <span className="text-[14px] text-muted">{clock(l.photo.takenAt)}</span>
@@ -205,7 +226,8 @@ export function StopFlow({ stop, dots, date, driverName, machines }: { stop: Sto
               aria-label={`แก้ ${l.machineCode}`}
               className={`${linkBtn} min-w-[56px]`}
               onClick={() => {
-                setCur({ editId: l.id, machineId: l.machineId, machineCode: l.machineCode, usualMax: machines.find((m) => m.id === l.machineId)?.maxLiters ?? null, photo: l.photo, liters: l.liters, hourMeter: l.hourMeter });
+                const m = machines.find((x) => x.id === l.machineId);
+                setCur({ editId: l.id, machineId: l.machineId, machineCode: l.machineCode, usualMax: m?.maxLiters ?? null, lastHours: m?.lastHours ?? null, lastHoursDate: m?.lastHoursDate ?? null, photo: l.photo, liters: l.liters, hourMeter: l.hourMeter });
                 setStep("liters");
               }}
             >
@@ -362,7 +384,7 @@ function Plan({ stop, dots, ready, onStart, onSkipped }: { stop: StopInfo; dots:
 }
 
 // ── P4 ขั้น 1 เลือกเครื่อง ──
-function Machines({ code, machines, used, onBack, onPick }: { code: string; machines: FlowMachine[]; used: DraftLine[]; onBack: () => void; onPick: (m: { id: string | null; code: string; maxLiters: number | null }) => void }) {
+function Machines({ code, machines, used, onBack, onPick }: { code: string; machines: FlowMachine[]; used: DraftLine[]; onBack: () => void; onPick: (m: { id: string | null; code: string; maxLiters: number | null; lastHours: number | null; lastHoursDate: string | null }) => void }) {
   const [q, setQ] = useState("");
   const [fresh, setFresh] = useState<string | null>(null);
   const usedIds = new Set(used.map((l) => l.machineId ?? l.machineCode));
@@ -399,7 +421,7 @@ function Machines({ code, machines, used, onBack, onPick }: { code: string; mach
       <div className="flex flex-col gap-[8px]">
         {heading && <h2 className="font-display text-[16px] font-medium text-muted">{heading}</h2>}
         {list.slice(0, 60).map((m) => (
-          <button key={m.id} type="button" onClick={() => onPick({ id: m.id, code: m.code, maxLiters: m.maxLiters })} className="flex min-h-[66px] items-center gap-[12px] rounded-[16px] border border-line bg-card px-[14px] py-[8px] text-left shadow-[0_2px_0_var(--color-line)]">
+          <button key={m.id} type="button" onClick={() => onPick({ id: m.id, code: m.code, maxLiters: m.maxLiters, lastHours: m.lastHours, lastHoursDate: m.lastHoursDate })} className="flex min-h-[66px] items-center gap-[12px] rounded-[16px] border border-line bg-card px-[14px] py-[8px] text-left shadow-[0_2px_0_var(--color-line)]">
             <MachineArt kind={m.art} name={m.code} w={64} h={52} />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="font-display text-[19px] font-medium leading-[1.3]">
@@ -428,7 +450,7 @@ function Machines({ code, machines, used, onBack, onPick }: { code: string; mach
         </label>
         <input id="new-mach" value={fresh ?? ""} onChange={(e) => setFresh(e.target.value)} maxLength={60} className="min-h-[58px] rounded-[16px] border-2 border-idle bg-card px-[16px] font-display text-[20px]" />
         <p className="text-[14px] text-muted">แอดมินสโตร์กลางจะตรวจชื่อเครื่องใหม่อีกครั้ง</p>
-        <button type="button" className={btnYellow} disabled={!fresh?.trim()} onClick={() => onPick({ id: null, code: fresh!.trim().replace(/\s+/g, " "), maxLiters: null })}>
+        <button type="button" className={btnYellow} disabled={!fresh?.trim()} onClick={() => onPick({ id: null, code: fresh!.trim().replace(/\s+/g, " "), maxLiters: null, lastHours: null, lastHoursDate: null })}>
           ใช้ชื่อนี้ ไปถ่ายรูปมิเตอร์
         </button>
         <button type="button" className={btnLine} onClick={() => setFresh(null)}>
@@ -445,11 +467,16 @@ const keyCls = "flex h-[58px] items-center justify-center rounded-[14px] border 
 
 function Liters({ cur, code, onChange, onBack, onRetake, onSave, onDelete }: { cur: Current; code: string; onChange: (c: Current) => void; onBack: () => void; onRetake: () => void; onSave: (confirmedHigh: boolean) => void; onDelete?: () => void }) {
   const [ask, setAsk] = useState(false);
-  const [hours, setHours] = useState(cur.hourMeter !== "");
+  /** which box the keypad types into: liters first, the hour meter after a tap on its box */
+  const [box, setBox] = useState<"liters" | "hours">("liters");
   const value = litersValue(cur.liters);
-  const hourOk = cur.hourMeter.trim() === "" || /^\d{1,7}(\.\d{1,2})?$/.test(cur.hourMeter.trim());
+  // the keypad cannot make a bad reading; only an old draft typed with the phone keyboard can hold one
+  const hoursBad = cur.hourMeter.trim() !== "" && hoursValue(cur.hourMeter) === null;
+  const below = hoursBelowLast(cur.hourMeter, cur.lastHours);
   const photo = cur.photo!;
   const taken = bangkok(new Date(photo.takenAt));
+  const press = (k: string) => onChange(box === "liters" ? { ...cur, liters: typeLiters(cur.liters, k) } : { ...cur, hourMeter: typeHours(cur.hourMeter, k) });
+  const boxCls = (on: boolean) => `${on ? "border-earth" : "border-idle"} relative rounded-[18px] border-2 bg-card`;
 
   return (
     <Screen
@@ -458,7 +485,7 @@ function Liters({ cur, code, onChange, onBack, onRetake, onSave, onDelete }: { c
       step={3}
       onBack={onBack}
       dock={
-        <button type="button" className={btnYellow} disabled={value === null || !hourOk} onClick={() => (isHighLiters(value!, cur.usualMax) ? setAsk(true) : onSave(false))}>
+        <button type="button" className={btnYellow} disabled={value === null || hoursBad} onClick={() => (isHighLiters(value!, cur.usualMax) ? setAsk(true) : onSave(false))}>
           บันทึกเครื่องนี้
         </button>
       }
@@ -473,13 +500,40 @@ function Liters({ cur, code, onChange, onBack, onRetake, onSave, onDelete }: { c
           </button>
         </span>
       </div>
-      <div role="status" aria-label={`${cur.liters || "0"} ลิตร`} className="flex min-h-[76px] items-baseline justify-center gap-[8px] rounded-[18px] border-2 border-earth bg-card px-[16px] py-[8px]" data-testid="liters-display">
-        <span className={`font-display text-[52px] font-semibold leading-none ${cur.liters ? "" : "text-idle"}`}>{cur.liters || "0"}</span>
-        <span className="text-[18px] text-muted">ลิตร</span>
+      <div className={boxCls(box === "liters")}>
+        <div role="status" aria-label={`${cur.liters || "0"} ลิตร`} className="flex min-h-[76px] items-baseline justify-center gap-[8px] px-[16px] py-[8px]" data-testid="liters-display">
+          <span className={`font-display text-[52px] font-semibold leading-none ${cur.liters ? "" : "text-idle"}`}>{cur.liters || "0"}</span>
+          <span className="text-[18px] text-muted">ลิตร</span>
+        </div>
+        <button type="button" aria-pressed={box === "liters"} aria-label="พิมพ์จำนวนลิตร" className="absolute inset-0 rounded-[16px]" onClick={() => setBox("liters")} />
+      </div>
+      {/* เลขไมล์ / ชม.การทำงาน (owner, 1 Dec 2026): always on screen, optional; liters per hour is worked out at month end */}
+      <div className="flex flex-col gap-[4px]">
+        <div className={boxCls(box === "hours")}>
+          <div role="status" aria-label={`เลขไมล์ / ชม.การทำงาน ${cur.hourMeter || "ยังไม่ใส่"}`} className="flex min-h-[60px] items-center justify-between gap-[10px] px-[16px] py-[6px]" data-testid="hours-display">
+            <span className="text-[15px] leading-[1.25]">
+              เลขไมล์ /<br />
+              ชม.การทำงาน
+            </span>
+            <span className={`font-display text-[30px] font-semibold leading-none ${cur.hourMeter ? "" : "text-idle"}`}>{cur.hourMeter || "–"}</span>
+          </div>
+          <button type="button" aria-pressed={box === "hours"} aria-label="พิมพ์เลขไมล์ / ชม.การทำงาน" className="absolute inset-0 rounded-[16px]" onClick={() => setBox("hours")} />
+        </div>
+        <span className="text-[14px] text-muted">
+          ไม่บังคับ เครื่องที่มีเลขไมล์ ใส่ทุกครั้ง
+          {cur.lastHours !== null && !below && ` · ครั้งก่อน ${fmt(cur.lastHours)}`}
+        </span>
+        {below && cur.lastHours !== null && (
+          <span className="text-[14px] font-medium text-warn-ink" data-testid="hours-below">
+            น้อยกว่าครั้งก่อน ({fmt(cur.lastHours)}
+            {cur.lastHoursDate && ` เมื่อ ${thaiLong(cur.lastHoursDate)}`}) ดูเลขในรูปอีกครั้ง
+          </span>
+        )}
+        {hoursBad && <span className="text-[14px] text-repair-ink">เลขไมล์นี้อ่านไม่ได้ กดลบแล้วพิมพ์ใหม่ ทศนิยมได้ 1 ตำแหน่ง</span>}
       </div>
       <div className="grid grid-cols-3 gap-[8px]">
         {KEYS.map((k) => (
-          <button key={k} type="button" aria-label={k === "." ? "จุดทศนิยม" : k === "back" ? "ลบตัวสุดท้าย" : undefined} className={keyCls} onClick={() => onChange({ ...cur, liters: typeLiters(cur.liters, k) })}>
+          <button key={k} type="button" aria-label={k === "." ? "จุดทศนิยม" : k === "back" ? "ลบตัวสุดท้าย" : undefined} className={keyCls} onClick={() => press(k)}>
             {k === "back" ? (
               <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M9 6h11v12H9l-6-6z" />
@@ -491,19 +545,6 @@ function Liters({ cur, code, onChange, onBack, onRetake, onSave, onDelete }: { c
           </button>
         ))}
       </div>
-      {hours ? (
-        <div className="flex flex-col gap-[6px]">
-          <label htmlFor="hour-meter" className="text-[15px]">
-            ชั่วโมงการทำงานของเครื่อง (ไม่บังคับ)
-          </label>
-          <input id="hour-meter" inputMode="decimal" value={cur.hourMeter} onChange={(e) => onChange({ ...cur, hourMeter: e.target.value })} aria-invalid={!hourOk} className="min-h-[56px] rounded-[14px] border-2 border-idle bg-card px-[14px] font-display text-[20px]" />
-          {!hourOk && <span className="text-[14px] text-repair-ink">ใส่เป็นตัวเลข ทศนิยมไม่เกิน 2 ตำแหน่ง</span>}
-        </div>
-      ) : (
-        <button type="button" className={`${linkBtn} self-start`} onClick={() => setHours(true)}>
-          ใส่ชั่วโมงการทำงานของเครื่อง (ไม่บังคับ)
-        </button>
-      )}
       {onDelete && (
         <button type="button" className="min-h-[56px] self-start text-repair underline" onClick={onDelete}>
           ลบเครื่องนี้ออกจากใบ
@@ -586,7 +627,10 @@ function Sign({ draft, stop, artOf, onBack, onDone }: { draft: Draft; stop: Stop
               <td className="py-[6px] text-[18px]">
                 <span className="flex items-center gap-[10px]">
                   <MachineArt kind={artOf(l)} name={l.machineCode} w={52} h={40} />
-                  {l.machineCode}
+                  <span className="flex min-w-0 flex-col">
+                    {l.machineCode}
+                    {l.hourMeter.trim() !== "" && <span className="text-[14px] text-muted">ชม. {fmt(Number(l.hourMeter))}</span>}
+                  </span>
                 </span>
               </td>
               <td className="whitespace-nowrap py-[7px] text-right font-display text-[20px] font-medium">{fmt(Number(l.liters))} ลิตร</td>
