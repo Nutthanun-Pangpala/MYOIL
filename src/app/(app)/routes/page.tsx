@@ -7,6 +7,8 @@ import { isRealDate } from "@/domain/bookcare-api";
 import { addDays } from "@/domain/iso-date";
 import { thaiLong } from "@/domain/thai-date";
 import { canChangeStop } from "@/domain/route";
+import { defaultRouteDay, needsTodayConfirm } from "@/domain/route-day";
+import { bangkokNow } from "@/lib/bangkok-now";
 import { canOpen } from "@/lib/nav";
 import { canWriteFuel } from "@/lib/permissions";
 import { requireUser } from "@/lib/session";
@@ -27,9 +29,11 @@ export default async function RoutesPage({ searchParams }: { searchParams: SP })
   const session = await requireUser();
   if (!canOpen(session.role, "/routes")) redirect("/");
   const sp = await searchParams;
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+  const { today, hour } = bangkokNow();
   const tomorrow = addDays(today, 1);
-  const date = isRealDate(one(sp.date)) ? one(sp.date) : today;
+  // from noon the page opens on tomorrow: the evening is when the admin plans the next day
+  const date = isRealDate(one(sp.date)) ? one(sp.date) : defaultRouteDay(today, hour);
+  const confirmToday = needsTodayConfirm(date, today, hour);
   const writer = canWriteFuel(session);
   const [route, projectList] = await Promise.all([
     routeForDate(date),
@@ -59,6 +63,11 @@ export default async function RoutesPage({ searchParams }: { searchParams: SP })
             ›
           </Link>
           <Button type="submit">ดู</Button>
+          {date !== today && (
+            <Link href={`/routes?date=${today}`} className={linkButton()}>
+              วันนี้
+            </Link>
+          )}
           {date !== tomorrow && (
             <Link href={`/routes?date=${tomorrow}`} className={linkButton()}>
               พรุ่งนี้
@@ -73,6 +82,15 @@ export default async function RoutesPage({ searchParams }: { searchParams: SP })
             {date > today ? "กำลังวางเส้นทางล่วงหน้า" : "กำลังดูเส้นทางย้อนหลัง"} ของวันที่ <strong>{thaiLong(date)}</strong> (วันนี้คือ {thaiLong(today)})
           </span>
         </Notice>
+      )}
+
+      {confirmToday && (
+        <p role="note" data-testid="route-today-warning" className="rounded-control border border-repair bg-repair-soft px-4 py-3 text-repair-ink">
+          <strong>ตอนนี้เลยเที่ยงแล้ว และกำลังดูงานของวันนี้ ({thaiLong(today)})</strong> งานที่เพิ่มในหน้านี้จะขึ้นในมือถือ พขร. ของวันนี้เท่านั้น ถ้าจะสั่งงานของพรุ่งนี้{" "}
+          <Link href={`/routes?date=${tomorrow}`} className="font-semibold underline">
+            ไปวางเส้นทางของ {thaiLong(tomorrow)}
+          </Link>
+        </p>
       )}
 
       {msg && (
@@ -100,8 +118,14 @@ export default async function RoutesPage({ searchParams }: { searchParams: SP })
           <div className="flex flex-col gap-3">
             <p className="text-muted">ยังไม่มีเส้นทางของวันนี้ มือถือของ พขร. จะขึ้นว่าให้ติดต่อแอดมิน และเริ่มเติมไม่ได้</p>
             {writer && (
-              <form action={copyAction}>
+              <form action={copyAction} className="flex flex-wrap items-center gap-3">
                 <input type="hidden" name="date" value={date} />
+                {confirmToday && (
+                  <label className="flex items-center gap-2 text-[13px] text-repair-ink">
+                    <input type="checkbox" name="confirmToday" value="1" required />
+                    ยืนยันว่าเป็นงานของวันนี้ ({thaiLong(today)}) ไม่ใช่พรุ่งนี้
+                  </label>
+                )}
                 <Button type="submit">คัดลอกจากวันก่อน</Button>
               </form>
             )}
@@ -239,6 +263,12 @@ export default async function RoutesPage({ searchParams }: { searchParams: SP })
               <span className="text-[13px] text-muted">หมายเหตุถึง พขร. (ไม่บังคับ)</span>
               <input name="note" className="min-h-11 rounded-control border border-idle bg-card px-3" />
             </label>
+            {confirmToday && (
+              <label className="flex min-h-11 items-center gap-2 text-[13px] text-repair-ink">
+                <input type="checkbox" name="confirmToday" value="1" required />
+                ยืนยันว่าเป็นงานของวันนี้ ไม่ใช่พรุ่งนี้
+              </label>
+            )}
             <Button type="submit" variant="primary">
               เพิ่มจุดเติม · {thaiLong(date)}
             </Button>
