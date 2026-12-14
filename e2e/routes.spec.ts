@@ -122,7 +122,7 @@ test("a day picked in the date box is the day the new stop goes to, not today", 
   const [beforeToday, beforeTomorrow] = [await count(today), await count(tomorrow)];
 
   await login(page, "store");
-  await page.goto("/routes");
+  await page.goto(`/routes?date=${today}`);
   await expect(page.getByTestId("route-day-note")).toHaveCount(0);
   // no "ดู" press: changing the box loads that day
   await page.getByLabel("วันที่").fill(tomorrow);
@@ -144,7 +144,47 @@ test("a day picked in the date box is the day the new stop goes to, not today", 
   await expect(page).toHaveURL(/date=(2026-12-07|2026-02-05)$/);
 
   // the "พรุ่งนี้" shortcut from another day
-  await page.goto("/routes");
+  await page.goto(`/routes?date=${today}`);
   await page.getByRole("link", { name: "พรุ่งนี้" }).click();
   await expect(page).toHaveURL(new RegExp(`date=${tomorrow}`));
+});
+
+// 13 Dec 2026, 20:18: the page opened on today, and 8 stops meant for the 14th went into the 13th.
+// From noon (Bangkok) /routes opens on tomorrow, and a stop for today needs a tick first (domain/route-day.ts).
+test("in the afternoon the page opens on tomorrow, and adding to today must be confirmed", async ({ page, request }) => {
+  const now = new Date();
+  const today = now.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+  const hour = Number(now.toLocaleString("en-GB", { timeZone: "Asia/Bangkok", hour: "2-digit", hourCycle: "h23" }));
+  test.skip(hour < 12 || hour >= 23, "needs a Bangkok afternoon (not the last hour, so the day can't turn mid-test)");
+  const count = async (d: string) => (await (await request.get(`/api/bookcare/v1/route?date=${d}`, { headers: auth })).json()).stops.length as number;
+
+  await login(page, "store");
+  await page.goto("/routes");
+  await expect(page.getByTestId("route-day-note")).toContainText("กำลังวางเส้นทางล่วงหน้า");
+  await expect(page.getByRole("link", { name: "วันนี้" })).toBeVisible();
+
+  await page.getByRole("link", { name: "วันนี้" }).click();
+  await expect(page.getByTestId("route-today-warning")).toBeVisible();
+  const before = await count(today);
+  const form = page.getByRole("form", { name: "เพิ่มจุดเติม" });
+  await form.getByLabel("โครงการ").selectOption({ label: "DEMO1 · ตัวอย่าง 1" });
+  // the tick is required: without it the browser doesn't send the form
+  await form.getByRole("button", { name: /^เพิ่มจุดเติม/ }).click();
+  expect(await count(today)).toBe(before);
+  await form.getByLabel(/ยืนยันว่าเป็นงานของวันนี้/).check();
+  await form.getByRole("button", { name: /^เพิ่มจุดเติม/ }).click();
+  await expect(page.getByRole("status")).toHaveText("เพิ่มจุดแล้ว");
+  expect(await count(today)).toBe(before + 1);
+
+  // a stale form without the tick (e.g. a page left open since the morning) is refused by the server too
+  const res = await page.evaluate(async () => {
+    const f = document.querySelector<HTMLFormElement>('form[aria-label="เพิ่มจุดเติม"]')!;
+    f.querySelector<HTMLInputElement>('input[name="confirmToday"]')!.remove();
+    f.querySelector<HTMLSelectElement>('select[name="projectId"]')!.selectedIndex = 1;
+    f.requestSubmit();
+    return true;
+  });
+  expect(res).toBe(true);
+  await expect(page.getByRole("alert").filter({ hasText: "ตอนนี้เลยเที่ยงแล้ว" })).toBeVisible();
+  expect(await count(today)).toBe(before + 1);
 });
